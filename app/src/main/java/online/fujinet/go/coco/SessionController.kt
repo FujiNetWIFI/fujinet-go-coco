@@ -44,6 +44,15 @@ class SessionController private constructor(private val context: Context) {
         get() = prefs.getBoolean(KEY_JOYSTICK_HAPTICS, true)
         set(value) { prefs.edit().putBoolean(KEY_JOYSTICK_HAPTICS, value).apply() }
 
+    /**
+     * Digital joystick mode: any tap inside the pad snaps the stick to the
+     * extreme in that direction (8-way) instead of reporting an analog position.
+     * Toggled live from the joystick overlay; persisted like the haptics flags.
+     */
+    var joystickDigitalEnabled: Boolean
+        get() = prefs.getBoolean(KEY_JOYSTICK_DIGITAL, false)
+        set(value) { prefs.edit().putBoolean(KEY_JOYSTICK_DIGITAL, value).apply() }
+
     /** The FujiNet SD directory (where imported media lands), once staged. */
     val sdPath: String? get() = paths?.sdPath
 
@@ -149,6 +158,7 @@ class SessionController private constructor(private val context: Context) {
         private const val TAG = "FujiCoCo"
         private const val KEY_KEYBOARD_HAPTICS = "keyboardHaptics"
         private const val KEY_JOYSTICK_HAPTICS = "joystickHaptics"
+        private const val KEY_JOYSTICK_DIGITAL = "joystickDigital"
         private const val KEY_MACHINE = "machine"
         // "tv_mode" (not the old "tv_input"): the enum's meaning changed (now 0..3
         // = S-Video / composite-BR / composite-RB / RGB), so reset to the default.
