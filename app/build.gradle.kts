@@ -125,8 +125,8 @@ android {
         applicationId = "online.fujinet.go.coco"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10 
+        versionName = "0.10.0"
         buildConfigField("String", "XROAR_VERSION", "\"${xroarVersion}\"")
         buildConfigField("String", "FUJINET_RUNTIME_VERSION", "\"${fujiNetRuntimeVersion}\"")
 

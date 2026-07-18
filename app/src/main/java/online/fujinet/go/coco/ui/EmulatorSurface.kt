@@ -22,7 +22,8 @@ import online.fujinet.go.coco.SessionController
 
 // XRoar presents its viewport (typically 640x240) which maps to the CoCo's 4:3
 // TV picture (non-square pixels). Display it in a 4:3 box, centred on black.
-private const val FRAME_RATIO = 4f / 3f
+// Internal so the landscape split keyboard can size its flanks to the pillar-box margins.
+internal const val FRAME_RATIO = 4f / 3f
 
 /**
  * Hosts the CoCo video output. The native layer renders XRoar's RGBA8888 frames
