@@ -37,5 +37,6 @@ Provides the CoCo's disk DOS over the Becker port.
 ## Tandy / Microware Color Computer ROMs
 
 Color BASIC, Extended Color BASIC and Super Extended Color BASIC are copyright
-Tandy Corporation / Microware. Bundled for emulator functionality only; see the
-ROM copyright caveat in [COMPLIANCE.md](./COMPLIANCE.md).
+Tandy Corporation / Microware. **Not bundled in release builds** — imported by
+the end user from their own dumps at the first-run ROM gate; see the ROM
+copyright policy in [COMPLIANCE.md](./COMPLIANCE.md).

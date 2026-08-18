@@ -25,9 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import online.fujinet.go.coco.input.Coco
+import online.fujinet.go.coco.settings.RomStore
 
 private val MACHINE_LABELS = listOf("CoCo 2" to Coco.MACHINE_COCO2, "CoCo 3" to Coco.MACHINE_COCO3)
 
@@ -73,6 +75,14 @@ fun SettingsDialog(
     var draftTv by remember { mutableIntStateOf(tvInput) }
     var draftCcr by remember { mutableIntStateOf(ccr) }
 
+    // Only machines whose (user-imported) ROM set is present are offered;
+    // the other's row reappears as soon as its ROMs are imported at the gate.
+    val context = LocalContext.current
+    val machineOptions = remember {
+        MACHINE_LABELS.filter { (_, m) -> RomStore.hasSystemRoms(context, m) }
+            .ifEmpty { MACHINE_LABELS }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -87,12 +97,18 @@ fun SettingsDialog(
         title = { Text("Settings") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OptionRow("Machine", MACHINE_LABELS, draftMachine) {
+                OptionRow("Machine", machineOptions, draftMachine) {
                     draftMachine = it
                     // RGB is CoCo 3 only; fall back when switching to the CoCo 2.
                     if (it != Coco.MACHINE_COCO3 && draftTv == Coco.TV_RGB) {
                         draftTv = Coco.TV_COMPOSITE_BR
                     }
+                }
+                if (machineOptions.size < MACHINE_LABELS.size) {
+                    Text(
+                        "Other machines need their system ROMs imported first.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

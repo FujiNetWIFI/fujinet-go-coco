@@ -94,6 +94,8 @@ The Gradle build invokes the staging/cross-compile scripts:
 
 This is a mixed-license project — see [COMPLIANCE.md](./COMPLIANCE.md) and
 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). XRoar is GPLv3 and FujiNet is
-GPLv3 (so the combined work is GPLv3). Note that the **Tandy/Microware Color
-Computer system ROMs are copyright** and bundling them constrains redistribution
-of any combined binary; HDB-DOS is freely redistributable.
+GPLv3 (so the combined work is GPLv3). The **Tandy/Microware Color Computer
+system ROMs are copyrighted and are not bundled in release builds** — users
+import their own dumps at the first-run ROM gate (dev builds may bundle them
+via `-PcocoRoms=true`, which release builds refuse); HDB-DOS is freely
+redistributable and remains included.

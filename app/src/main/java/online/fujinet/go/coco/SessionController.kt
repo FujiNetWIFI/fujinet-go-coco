@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.Surface
 import online.fujinet.go.coco.core.EmulatorNative
 import online.fujinet.go.coco.input.Coco
+import online.fujinet.go.coco.settings.RomStore
 import kotlin.concurrent.thread
 
 /**
@@ -57,6 +58,17 @@ class SessionController private constructor(private val context: Context) {
     val sdPath: String? get() = paths?.sdPath
 
     fun startIfNeeded() {
+        if (!RomStore.hasSystemRoms(context, machine)) {
+            // The selected machine can't boot. If the other machine's ROM
+            // set was imported, switch to it rather than sit on a black
+            // screen; otherwise the ROM gate (ui/RomGate.kt) is responsible
+            // for prompting import and this gets re-called afterwards.
+            val other = if (machine == Coco.MACHINE_COCO3) Coco.MACHINE_COCO2 else Coco.MACHINE_COCO3
+            if (!RomStore.hasSystemRoms(context, other)) return
+            machine = other
+            if (machine == Coco.MACHINE_COCO2 && tvInput == Coco.TV_RGB) tvInput = Coco.TV_COMPOSITE_BR
+            prefs.edit().putInt(KEY_MACHINE, machine).putInt(KEY_TV, tvInput).apply()
+        }
         synchronized(lock) {
             if (started) return
             started = true

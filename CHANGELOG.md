@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.0.0
+
+Google Play readiness release.
+
+### Changed
+- **Tandy BASIC ROMs are no longer bundled.** Release builds ship only the
+  freely redistributable HDB-DOS ROMs; on first run a ROM gate imports the
+  user's own `bas13`/`extbas11`/`coco3` dumps (per-slot, size-verified, CRC
+  checked with a warning for non-reference revisions). Dev builds may still
+  bundle them via `-PcocoRoms=true`, which release builds refuse; a
+  `verifyNoEmbeddedRoms` byte-probe additionally guards
+  `assembleRelease`/`bundleRelease`.
+- The Settings machine list only offers machines whose ROM set is present,
+  and session start auto-selects a bootable machine.
+- Shipped HDB-DOS ROMs now stage per-file (fill-missing), so importing a ROM
+  before first boot no longer prevents HDB-DOS/DriveWire from staging.
+- Cleartext HTTP scoped to the loopback FujiNet web UI via a network
+  security config; release builds carry full native debug symbols.
+
+### Added
+- Release signing via `keystore.properties`, `tools/release-play.sh`
+  (signed AAB), privacy policy under `docs/`, and a Play submission
+  checklist.
+
 ## 0.1.0 (initial)
 
 First cut of **FujiNet Go CoCo** — Android Tandy Color Computer emulation with an

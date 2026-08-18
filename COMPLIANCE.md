@@ -21,20 +21,25 @@ by the **GNU General Public License v3**. Source for all GPL components is the
 local checkouts named in [README.md](./README.md); this repository's own sources
 are GPLv3.
 
-## ROM copyright caveat
+## ROM copyright policy — Tandy BASIC ROMs are NOT bundled in release builds
 
-The app bundles the Tandy/Microware Color Computer **system ROMs** (Color BASIC
-`bas13`, Extended Color BASIC `extbas11`, and the CoCo 3 Super Extended Color
-BASIC `coco3`) from `~/Workspace/CoCoPi-roms` so the emulator boots out of the
-box. These ROMs are **copyrighted by Tandy/Microware** and are *not* covered by
-the GPL. Bundling them is fine for personal/development use, but **redistributing
-a combined binary that includes them may infringe those copyrights** — the same
-caveat the Apple II target documents for the Apple system ROMs. Anyone
-redistributing this app should either obtain the right to include the ROMs or
-ship without them and provide a user-import path.
+The Tandy/Microware Color Computer **system ROMs** (Color BASIC `bas13`,
+Extended Color BASIC `extbas11`, and the CoCo 3 Super Extended Color BASIC
+`coco3`) are **copyrighted by Tandy/Microware** and are *not* covered by the
+GPL. Distributable builds of this app therefore ship **none of them**: on
+first run the app shows a ROM gate (`ui/RomGate.kt`) where the user imports
+their own dumps into app-private storage via the Storage Access Framework.
+
+For local development convenience only, `-PcocoRoms=true` stages the BASIC
+ROMs from a local `COCO_ROMS_SRC` checkout into the debug build. This flag is
+mechanically refused for release builds (the build throws), and
+`verifyNoEmbeddedRoms` (`tools/xroar/verify-no-roms.py`) additionally probes
+the merged release assets and native libraries for the ROMs' bytes before
+`assembleRelease`/`bundleRelease` can package anything — the check fails
+closed if it cannot run.
 
 The **HDB-DOS** Becker ROMs (`hdbdw3bck`, `hdbdw3bc3`) are freely redistributable
-and carry no such restriction.
+and remain bundled.
 
 ## Notes
 

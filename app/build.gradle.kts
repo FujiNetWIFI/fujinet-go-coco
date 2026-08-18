@@ -46,16 +46,52 @@ fun readXroarVersion(): String {
 
 val xroarVersion = readXroarVersion()
 
+// Dev-only flag: -PcocoRoms=true stages the Tandy/Microsoft BASIC ROMs from
+// the local COCO_ROMS_SRC checkout into assets-generated/xroar/roms so a
+// local debug build boots without an import step. NEVER set for a release
+// build -- see COMPLIANCE.md and the release-build guard below, which throws
+// rather than silently shipping ROMs. Release builds stage only the freely
+// redistributable HDB-DOS ROMs.
+val cocoRoms: Boolean = (project.findProperty("cocoRoms") as String?)?.toBoolean() ?: false
+
 // Stages the XRoar core source tree (and the CoCo ROM assets) from the local
 // checkout into app/src/main/cpp-generated/xroar (see tools/xroar/build-xroar-core.sh).
 val prepareXroarCore by tasks.registering(Exec::class) {
     group = "build setup"
     description = "Stages the XRoar core source tree and CoCo ROM assets from the local checkout."
     workingDir = rootProject.projectDir
-    commandLine("bash", rootProject.file("tools/xroar/build-xroar-core.sh").absolutePath)
+    commandLine(
+        listOf("bash", rootProject.file("tools/xroar/build-xroar-core.sh").absolutePath) +
+            (if (cocoRoms) listOf("--with-roms") else emptyList())
+    )
     inputs.file(rootProject.file("tools/xroar/build-xroar-core.sh"))
+    inputs.property("cocoRoms", cocoRoms)
     outputs.dir(project.file("src/main/cpp-generated/xroar"))
     outputs.dir(project.file("src/main/assets-generated/xroar"))
+}
+
+// Audits the merged assets + native libs for embedded ROM signatures before a
+// release build can be packaged -- makes the "release builds ship no Tandy
+// BASIC ROMs" claim in COMPLIANCE.md mechanical rather than aspirational.
+val verifyNoEmbeddedRoms by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Fails if Tandy BASIC ROM bytes are present in the merged release assets or libs."
+    workingDir = rootProject.projectDir
+    commandLine(
+        "python3", rootProject.file("tools/xroar/verify-no-roms.py").absolutePath,
+        "--require",
+        project.file("build/intermediates/assets/release").absolutePath,
+        project.file("build/intermediates/merged_native_libs/release").absolutePath
+    )
+    // The scan targets are merge outputs -- without this ordering the check
+    // can run against directories that don't exist yet and prove nothing.
+    mustRunAfter(
+        tasks.matching { it.name.startsWith("merge") && it.name.contains("Release") }
+    )
+}
+
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    dependsOn(verifyNoEmbeddedRoms)
 }
 
 tasks.named("preBuild").configure {
@@ -125,8 +161,8 @@ android {
         applicationId = "online.fujinet.go.coco"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10 
-        versionName = "0.10.0"
+        versionCode = 12
+        versionName = "1.0.0"
         buildConfigField("String", "XROAR_VERSION", "\"${xroarVersion}\"")
         buildConfigField("String", "FUJINET_RUNTIME_VERSION", "\"${fujiNetRuntimeVersion}\"")
 
@@ -156,10 +192,33 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
+            ndk { debugSymbolLevel = "FULL" }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+    }
+
+    if (cocoRoms) {
+        // -PcocoRoms is a dev-only convenience for local debug builds. A
+        // release build carrying it would ship Tandy/Microsoft-copyrighted
+        // BASIC ROMs -- refuse outright instead of relying on
+        // verifyNoEmbeddedRoms to catch it after the fact. Checked against
+        // the task graph (not at buildTypes{} configuration time) so this
+        // doesn't also trip on unrelated debug-only invocations such as
+        // `assembleDebug`, since Gradle configures every build type's DSL
+        // block regardless of which task is actually requested.
+        gradle.taskGraph.whenReady {
+            val releaseTaskRequested = allTasks.any { task ->
+                task.path.contains(":app:") && task.name.contains("Release")
+            }
+            if (releaseTaskRequested) {
+                throw GradleException(
+                    "-PcocoRoms=true is a dev-only flag; refusing a release build with it set. " +
+                        "See COMPLIANCE.md."
+                )
+            }
         }
     }
     compileOptions {

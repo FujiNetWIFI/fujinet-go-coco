@@ -33,10 +33,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import online.fujinet.go.coco.R
 import online.fujinet.go.coco.SessionController
+import online.fujinet.go.coco.settings.RomStore
 
 /**
  * The main app screen: the CoCo video surface, a thin icon control bar (toggle
@@ -52,6 +54,20 @@ fun EmulatorScreen(
     onShutdown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    var hasRoms by remember { mutableStateOf(RomStore.hasAnyBootableSet(context)) }
+
+    if (!hasRoms) {
+        RomGate(
+            onImported = {
+                hasRoms = RomStore.hasAnyBootableSet(context)
+                if (hasRoms) session.startIfNeeded()
+            },
+            modifier = modifier,
+        )
+        return
+    }
+
     // At most one input overlay is shown so the emulator surface keeps room.
     var overlay by remember { mutableStateOf(Overlay.KEYBOARD) }
     var showSettings by remember { mutableStateOf(false) }

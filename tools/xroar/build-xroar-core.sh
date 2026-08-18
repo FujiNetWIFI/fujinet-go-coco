@@ -35,13 +35,27 @@ COCO_ROMS_SRC="${COCO_ROMS_SRC:-${HOME}/Workspace/CoCoPi-roms}"
 # XRoar version label for the BuildConfig stamp.
 XROAR_VERSION="1.11"
 
-# CoCo ROMs to bundle. XRoar resolves machine/cart ROMs by basename against the
+# CoCo ROMs. XRoar resolves machine/cart ROMs by basename against the
 # -rompath, so these names must match the XRoar romlists:
 #   coco machine  -> bas13 (Color BASIC) + extbas11 (Extended Color BASIC)
 #   coco3 machine -> coco3 (Super Extended Color BASIC, 32K)
 #   becker cart   -> hdbdw3bck (HDB-DOS DW3, CoCo 1/2) via @rsdos_becker
 #   coco3 becker  -> hdbdw3bc3 (HDB-DOS DW3, CoCo 3 override)
-COCO_ROMS=(bas13.rom extbas11.rom coco3.rom hdbdw3bck.rom hdbdw3bc3.rom)
+#
+# HDB-DOS is freely redistributable (Cloud-9 permission; see COMPLIANCE.md)
+# and always staged. The Tandy/Microsoft BASIC ROMs are copyrighted and are
+# staged only for local dev builds via --with-roms (-PcocoRoms=true); release
+# builds ship none of them -- users import their own at the first-run gate.
+SHIPPED_ROMS=(hdbdw3bck.rom hdbdw3bc3.rom)
+DEV_ROMS=(bas13.rom extbas11.rom coco3.rom)
+
+WITH_ROMS=0
+for arg in "$@"; do
+    case "$arg" in
+        --with-roms) WITH_ROMS=1 ;;
+        *) echo "build-xroar-core.sh: unknown argument: $arg" >&2; exit 1 ;;
+    esac
+done
 
 fail() { echo "build-xroar-core.sh: $*" >&2; exit 1; }
 
@@ -202,7 +216,11 @@ PY
 # --- Stage the CoCo ROM assets --------------------------------------------
 rm -rf "${GENERATED_ASSET_ROOT}"
 mkdir -p "${GENERATED_ASSET_ROOT}/roms"
-for rom in "${COCO_ROMS[@]}"; do
+STAGE_ROMS=("${SHIPPED_ROMS[@]}")
+if [[ "${WITH_ROMS}" == "1" ]]; then
+    STAGE_ROMS+=("${DEV_ROMS[@]}")
+fi
+for rom in "${STAGE_ROMS[@]}"; do
     [[ -f "${COCO_ROMS_SRC}/${rom}" ]] || fail "required ROM missing: ${COCO_ROMS_SRC}/${rom}"
     cp "${COCO_ROMS_SRC}/${rom}" "${GENERATED_ASSET_ROOT}/roms/${rom}"
 done
@@ -216,4 +234,4 @@ done
 
 echo "XRoar core staged:"
 echo "  source:  ${GENERATED_CORE_ROOT}"
-echo "  roms:    ${GENERATED_ASSET_ROOT}/roms (${#COCO_ROMS[@]} files)"
+echo "  roms:    ${GENERATED_ASSET_ROOT}/roms (${#STAGE_ROMS[@]} files)"

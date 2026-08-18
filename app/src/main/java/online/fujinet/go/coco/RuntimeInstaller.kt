@@ -28,11 +28,8 @@ class RuntimeInstaller(private val context: Context) {
             copyAssetDir("fujinet", fujinetRoot)
         }
 
-        val xroarRoot = File(context.filesDir, "xroar")
-        val romDir = File(xroarRoot, "roms")
-        if (force || !romDir.exists() || (romDir.list()?.isEmpty() != false)) {
-            copyAssetDir("xroar/roms", romDir)
-        }
+        val romDir = File(File(context.filesDir, "xroar"), "roms")
+        ensureShippedRoms(context, romDir)
 
         return Paths(
             runtimeRoot = fujinetRoot.absolutePath,
@@ -41,6 +38,37 @@ class RuntimeInstaller(private val context: Context) {
             dataPath = File(fujinetRoot, "data").absolutePath,
             romPath = romDir.absolutePath,
         )
+    }
+
+    companion object {
+        /**
+         * Stages each assets/xroar/roms entry that is missing on disk. The
+         * old whole-dir "copy only when empty" guard broke once a user
+         * imported a ROM before first boot: the dir was non-empty, so the
+         * shipped HDB-DOS ROMs never staged and DriveWire was dead. Per-file
+         * fill-missing never overwrites a user import (they share basenames
+         * in dev builds) and tolerates an absent asset dir (release builds
+         * ship only hdbdw3*; dev -PcocoRoms builds also ship the BASIC ROMs).
+         */
+        fun ensureShippedRoms(context: Context, dest: File) {
+            dest.mkdirs()
+            val entries = try {
+                context.assets.list("xroar/roms") ?: emptyArray()
+            } catch (_: Exception) {
+                emptyArray()
+            }
+            for (name in entries) {
+                val f = File(dest, name)
+                if (f.exists()) continue
+                try {
+                    context.assets.open("xroar/roms/$name").use { input ->
+                        f.outputStream().use { output -> input.copyTo(output) }
+                    }
+                } catch (_: Exception) {
+                    // Unreadable entry -- leave it missing rather than crash.
+                }
+            }
+        }
     }
 
     private fun copyAssetDir(assetPath: String, dest: File) {
