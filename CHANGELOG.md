@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1
+
+### Changed
+- The in-process FujiNet runtime is now built from fujinet-firmware's
+  `add-google-calendar` branch (`cd7c0eb`), which adds the **CALENDAR, GCAL
+  and ICAL network protocols**: a program running on the emulated CoCo can
+  open `CALENDAR:`, `GCAL:` and `ICAL:` URLs on the N: device and read a
+  Google Calendar or iCalendar feed straight off the network device.
+
 ## 1.0.0
 
 Google Play readiness release.
