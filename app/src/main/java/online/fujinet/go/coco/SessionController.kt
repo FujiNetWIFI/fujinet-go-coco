@@ -44,6 +44,11 @@ class SessionController private constructor(private val context: Context) {
     var joystickHapticsEnabled: Boolean
         get() = prefs.getBoolean(KEY_JOYSTICK_HAPTICS, true)
         set(value) { prefs.edit().putBoolean(KEY_JOYSTICK_HAPTICS, value).apply() }
+    /** The app's own controls (toolbar, Settings, the ROM gate), kept separate
+     * from the keyboard and joystick pulses so each can be silenced alone. */
+    var interfaceHapticsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_INTERFACE_HAPTICS, true)
+        set(value) { prefs.edit().putBoolean(KEY_INTERFACE_HAPTICS, value).apply() }
 
     /**
      * Digital joystick mode: any tap inside the pad snaps the stick to the
@@ -170,6 +175,7 @@ class SessionController private constructor(private val context: Context) {
         private const val TAG = "FujiCoCo"
         private const val KEY_KEYBOARD_HAPTICS = "keyboardHaptics"
         private const val KEY_JOYSTICK_HAPTICS = "joystickHaptics"
+        private const val KEY_INTERFACE_HAPTICS = "interfaceHaptics"
         private const val KEY_JOYSTICK_DIGITAL = "joystickDigital"
         private const val KEY_MACHINE = "machine"
         // "tv_mode" (not the old "tv_input"): the enum's meaning changed (now 0..3

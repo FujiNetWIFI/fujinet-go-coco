@@ -114,7 +114,9 @@ fun RomGate(onImported: () -> Unit, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.width(320.dp),
                 )
+                val blip = LocalUiHaptic.current
                 Button(onClick = {
+                    blip()
                     pendingSlot = rom.slot
                     picker.launch(arrayOf("*/*"))
                 }) {

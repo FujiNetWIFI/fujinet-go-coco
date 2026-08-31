@@ -65,9 +65,11 @@ fun SettingsDialog(
     ccr: Int,
     keyboardHaptics: Boolean,
     joystickHaptics: Boolean,
+    interfaceHaptics: Boolean,
     onApply: (machine: Int, tvInput: Int, ccr: Int) -> Unit,
     onKeyboardHapticsChange: (Boolean) -> Unit,
     onJoystickHapticsChange: (Boolean) -> Unit,
+    onInterfaceHapticsChange: (Boolean) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -83,17 +85,22 @@ fun SettingsDialog(
             .ifEmpty { MACHINE_LABELS }
     }
 
+    // Re-provided from the live value so switching Interface haptics off goes
+    // quiet on the very next tap in this dialog.
+    ProvideUiHaptics(enabled = interfaceHaptics) {
+    val blip = LocalUiHaptic.current
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {
+                blip()
                 if (draftMachine != machine || draftTv != tvInput || draftCcr != ccr) {
                     onApply(draftMachine, draftTv, draftCcr)
                 }
                 onDismiss()
             }) { Text("Apply") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { blip(); onDismiss() }) { Text("Cancel") } },
         title = { Text("Settings") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -127,16 +134,18 @@ fun SettingsDialog(
                 // rather than going through the draft/Apply path the machine options use.
                 ToggleRow("Keyboard haptics", keyboardHaptics, onKeyboardHapticsChange)
                 ToggleRow("Joystick haptics", joystickHaptics, onJoystickHapticsChange)
+                ToggleRow("Interface haptics", interfaceHaptics, onInterfaceHapticsChange)
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
                 OutlinedButton(
-                    onClick = { onReset(); onDismiss() },
+                    onClick = { blip(); onReset(); onDismiss() },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Reset") }
             }
         },
     )
+    }
 }
 
 @Composable
@@ -151,7 +160,8 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        val blip = LocalUiHaptic.current
+        Switch(checked = checked, onCheckedChange = { blip(); onCheckedChange(it) })
     }
 }
 
@@ -164,6 +174,7 @@ private fun OptionRow(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.second == selected }?.first ?: options.first().first
+    val blip = LocalUiHaptic.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -171,14 +182,14 @@ private fun OptionRow(
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Box {
-            OutlinedButton(onClick = { expanded = true }) {
+            OutlinedButton(onClick = { blip(); expanded = true }) {
                 Text(selectedLabel, textAlign = TextAlign.End)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 options.forEach { (optLabel, optValue) ->
                     DropdownMenuItem(
                         text = { Text(optLabel) },
-                        onClick = { onSelect(optValue); expanded = false },
+                        onClick = { blip(); onSelect(optValue); expanded = false },
                     )
                 }
             }
