@@ -1,4 +1,4 @@
-# Privacy Policy
+# Privacy policy
 
-FujiNet Go CoCo collects no personal data. See the full policy at
-https://fujinetwifi.github.io/fujinet-go-coco/ (source: [docs/index.md](docs/index.md)).
+FujiNet Go CoCo collects no personal data. The full policy is
+[docs/index.md](docs/index.md).

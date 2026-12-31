@@ -1,49 +1,33 @@
-# Licensing & Compliance
+# Licensing and compliance
 
-FujiNet Go CoCo is a **combined work** of several components under different
-licenses. This note summarises the obligations; it is not legal advice.
-
-## Components
-
-| Component | License | Role |
+| Component | License | How it enters the build |
 |---|---|---|
-| FujiNet Go CoCo (this repo: app, host, build glue) | GPLv3 | Android app + native integration |
-| XRoar 1.11 | GPLv3-or-later | Emulator core (`libcococore.so`) |
-| fujinet-pc (COCO target) | GPLv3 | In-process FujiNet runtime (`libfujinet.so`) |
-| Mbed TLS | Apache-2.0 / GPL-2.0 | TLS for the FujiNet runtime |
-| HDB-DOS (Becker/DriveWire) | Freely redistributable | CoCo disk DOS over the Becker port |
-| Tandy/Microware Color BASIC, Extended/Super Extended BASIC ROMs | **Copyright Tandy/Microware** | CoCo system ROMs |
+| This app | GPL-3.0-or-later | this repository |
+| FujiNet Go CoCo Desktop's core (session, input, keyboard) | GPL-3.0-or-later | fetched at a fixed version by `tools/core/stage-core.sh` |
+| XRoar 1.11, Ciaran Anscomb | GPL-3.0-or-later | the same, at the desktop's version of it |
+| FujiDOS 1.0, Rich Stephens, from HDB-DOS 1.5 | freely redistributable | the same |
+| FujiNet firmware | GPL-3.0-or-later | `libfujinet.so`, built by `tools/fujinet/build-fujinet.sh` |
+| Mbed TLS | Apache-2.0 or GPL-2.0-or-later | built with the firmware |
+| Oboe, AndroidX, Jetpack Compose, Kotlin | Apache-2.0 | Gradle |
 
-## Effective license of the combined work
+The combined work is distributed under **GPL-3.0**. This repository, with the
+sources its scripts fetch, is the corresponding source.
 
-XRoar and fujinet-pc are both **GPLv3**, so the combined application is governed
-by the **GNU General Public License v3**. Source for all GPL components is the
-local checkouts named in [README.md](./README.md); this repository's own sources
-are GPLv3.
+## Changes to other people's code
 
-## ROM copyright policy — Tandy BASIC ROMs are NOT bundled in release builds
+- The desktop core and XRoar: the desktop's own edits, then `tools/core/patches/`, one
+  file for each purpose.
+- FujiNet firmware: `tools/fujinet/build-fujinet.sh` holds every change (a shared
+  library, an entry point the app calls, Android's paths, and Mbed TLS).
 
-The Tandy/Microware Color Computer **system ROMs** (Color BASIC `bas13`,
-Extended Color BASIC `extbas11`, and the CoCo 3 Super Extended Color BASIC
-`coco3`) are **copyrighted by Tandy/Microware** and are *not* covered by the
-GPL. Distributable builds of this app therefore ship **none of them**: on
-first run the app shows a ROM gate (`ui/RomGate.kt`) where the user imports
-their own dumps into app-private storage via the Storage Access Framework.
+## ROMs
 
-For local development convenience only, `-PcocoRoms=true` stages the BASIC
-ROMs from a local `COCO_ROMS_SRC` checkout into the debug build. This flag is
-mechanically refused for release builds (the build throws), and
-`verifyNoEmbeddedRoms` (`tools/xroar/verify-no-roms.py`) additionally probes
-the merged release assets and native libraries for the ROMs' bytes before
-`assembleRelease`/`bundleRelease` can package anything — the check fails
-closed if it cannot run.
+No ROM of Tandy's is in the app or in this repository: not Color BASIC, Extended Color
+BASIC or Super Extended Color BASIC. The core reads the user's own from the app's
+private storage.
 
-The **HDB-DOS** Becker ROMs (`hdbdw3bck`, `hdbdw3bc3`) are freely redistributable
-and remain bundled.
+FujiDOS, the disk ROM, is in the app. It is HDB-DOS 1.5 (Copyright 2004 Boisy G. Pitre,
+with contributions from Robert Gault, David Ladd and Darren Atkinson; source in the
+NitrOS-9 ToolShed) with FujiNet commands added. Its repository has no license file yet.
 
-## Notes
-
-- XRoar's `becker.c` is replaced with a lazy-connect variant
-  (`tools/xroar/support/becker.c`); it remains GPLv3 and the change is documented
-  in that file's header.
-- See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for upstream attributions.
+`tools/release-play.sh` looks for the ROMs in every file of a release before it passes.

@@ -1,0 +1,299 @@
+diff --git a/core/include/cocosession.h b/core/include/cocosession.h
+--- a/core/include/cocosession.h
++++ b/core/include/cocosession.h
+@@ -503,6 +503,9 @@ const coco_keycap *cocosession_keyboard_layout(int machine, int *count,
+  * layout. A MODIFIER cap ignores the release and toggles on each press: it
+  * latches (sticky), and lets go after the next ordinary key. */
+ void cocosession_keyboard_press(cocosession *sess, int index, int down);
++/* A cap that is held down types again: the machine has no key repeat, so the key
++ * goes up for one frame. */
++void cocosession_keyboard_repeat(cocosession *sess, int index);
+ /* Bit 0: the cap's machine key is held (from the cap or the host keyboard).
+  * Bit 1: the cap is a latched modifier. */
+ int  cocosession_keyboard_held(cocosession *sess, int index);
+@@ -562,6 +565,10 @@ int  cocosession_render_audio(cocosession *s, int16_t *out, int nsamples);
+ int         cocosession_parse_hostport(const char *text, char *host,
+                                        int hostsz, int *port);
+ int         cocosession_fujinet_running(const cocosession *s);
++/* The in-process FujiNet ended by itself, as its web page's Restart does; and
++ * its start again, with a power cycle of the machine after it. 0, or -1. */
++int cocosession_fujinet_ended(const cocosession *s);
++int cocosession_fujinet_restart(cocosession *s);
+ /* 1 when the session was started to connect to an external FujiNet. */
+ int         cocosession_fujinet_external(const cocosession *s);
+ /* "host:port" the Becker connection targets (the running session's, or the
+diff --git a/core/src/platform.h b/core/src/platform.h
+new file mode 100644
+--- /dev/null
++++ b/core/src/platform.h
+@@ -0,0 +1,35 @@
++/*
++ * platform -- the app's sound device and clock, in place of the ring and the
++ * wall clock here. Both are called on the emulator thread: `audio` with the
++ * samples as the machine makes them (interleaved stereo, 44100 Hz), `pace` at
++ * the end of a frame's work, to wait until the next is due.
++ *
++ * Copyright (C) 2026 Thomas Cherryhomes
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++#ifndef COCO_PLATFORM_H
++#define COCO_PLATFORM_H
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct {
++    void (*audio)(const int16_t *stereo, int frames);
++    void (*pace)(long frame_ns);
++} coco_platform;
++
++/* Before cocosession_start. */
++void coco_set_platform(const coco_platform *platform);
++
++/* The machine's way out for its sound (session.c): FujiNet's speech is mixed
++ * in here. */
++void coco_machine_audio(const int16_t *stereo, int frames);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/core/src/session.c b/core/src/session.c
+--- a/core/src/session.c
++++ b/core/src/session.c
+@@ -14,6 +14,9 @@
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+ 
++#ifdef __ANDROID__
++#include <android/log.h>
++#endif
+ #include <errno.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -25,6 +28,7 @@
+ #include "cocovidtab.h"
+ #include "compat.h"
+ #include "apple_realtime.h"
++#include "platform.h"
+ #include "session_internal.h"
+ 
+ /****************************************************************************/
+@@ -72,7 +76,11 @@ static long read_timer_us(void)
+ static void core_log_sink(int level, const char *msg, void *user)
+ {
+     (void)user;
++#ifdef __ANDROID__
++    __android_log_print(level >= 2 ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "cococore", "%s", msg);
++#else
+     if (level >= 2) fprintf(stderr, "cococore: %s\n", msg);
++#endif
+ }
+ 
+ /****************************************************************************/
+@@ -278,6 +286,25 @@ int cocosession_copy_frame(cocosession *s, uint32_t *dst,
+ /** Emulator thread                                                        **/
+ /****************************************************************************/
+ 
++/* The app's device and clock (platform.h). */
++static coco_platform s_platform;
++static cocosession *s_sounding;         /* whose machine runs; the emulator thread's */
++
++void coco_set_platform(const coco_platform *platform) { s_platform = *platform; }
++
++void coco_machine_audio(const int16_t *stereo, int frames)
++{
++    int16_t block[2 * 512];
++    while (s_platform.audio && s_sounding && frames > 0) {
++        const int n = frames > 512 ? 512 : frames;
++        memcpy(block, stereo, (size_t)n * 2 * sizeof(int16_t));
++        fujinet_mix_audio(s_sounding, block, n * 2, 44100);
++        s_platform.audio(block, n);
++        stereo += 2 * n;
++        frames -= n;
++    }
++}
++
+ static void *emu_thread_main(void *arg)
+ {
+     cocosession *s = arg;
+@@ -285,6 +312,7 @@ static void *emu_thread_main(void *arg)
+     const int pace_log = getenv("COCO_PACE_LOG") != NULL;
+ 
+     coco_thread_setname("coco-emu");
++    s_sounding = s;
+     apple_realtime_begin(1e9 / 60.0);   /* a real-time slot on macOS; a no-op elsewhere */
+ 
+     /* XRoar resolves every machine and cartridge ROM by basename against this
+@@ -337,6 +365,11 @@ static void *emu_thread_main(void *arg)
+             cocohost_core_run_frame();
+         s->frame_count++;
+ 
++        if (s_platform.pace) {
++            s_platform.pace(frame_us * 1000L);
++            continue;
++        }
++
+         /* Pacing: one emulated frame per UI vsync tick while ticks arrive,
+          * else the wall clock. Once-per-second diagnostics with
+          * COCO_PACE_LOG=1. */
+@@ -646,6 +679,22 @@ void cocosession_stop(cocosession *s)
+     pthread_mutex_unlock(&s->lifecycle_mtx);
+ }
+ 
++int cocosession_fujinet_restart(cocosession *s)
++{
++    int rc = -1;
++    pthread_mutex_lock(&s->lifecycle_mtx);
++    if (s->running && !s->fujinet_external && s->opts.enable_fujinet) {
++        fujinet_stop(s);
++        if (fujinet_start(s) == 0) {
++            fujinet_wait_for_becker(s, 10000);
++            cocohost_core_reset();      /* it boots what FujiNet offers now */
++            rc = 0;
++        }
++    }
++    pthread_mutex_unlock(&s->lifecycle_mtx);
++    return rc;
++}
++
+ int cocosession_is_running(const cocosession *s)
+ {
+     return s && s->running;
+diff --git a/core/xroar/coco_host.c b/core/xroar/coco_host.c
+--- a/core/xroar/coco_host.c
++++ b/core/xroar/coco_host.c
+@@ -18,6 +18,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include "audioring_s16.h"
++#include "platform.h"
+ #include <time.h>
+ 
+ #include "top-config.h"
+@@ -71,8 +72,11 @@ void cocohost_set_frame_sink(CocoFrameSink sink, void *user) {
+     g_frame_user = user;
+ }
+ 
++static int g_frame_emitted;    /* the machine has finished a picture */
++
+ void cocohost_emit_frame(const uint32_t *xrgb8888, int width, int height) {
+     cocovid_host_frame(xrgb8888, width, height);
++    g_frame_emitted = 1;
+     CocoFrameSink sink = g_frame_sink;
+     if (sink) {
+         sink(xrgb8888, width, height, g_frame_user);
+@@ -91,9 +95,9 @@ void cocohost_set_frame_rate_sink(CocoFrameRateSink sink, void *user) {
+ void cocohost_notify_frame_rate(int is_60hz) {
+     CocoFrameRateSink sink = g_rate_sink;
+     if (sink) {
+-        /* XRoar's own vo_render carries the boolean, not the rate; the two
+-         * rates a CoCo runs at are NTSC 59.94Hz and PAL 50Hz exactly. */
+-        sink(is_60hz ? 59940 : 50000, g_rate_user);
++        /* XRoar's own vo_render carries the boolean, not the rate: 262 lines
++         * of 912 ticks at 60 Hz, 312 at 50. */
++        sink(is_60hz ? 59923 : 50320, g_rate_user);
+     }
+ }
+ 
+@@ -124,6 +128,7 @@ void cocohost_set_becker_endpoint(const char *ip, int port) {
+ void becker_set_trace(void (*fn)(int dir, const uint8_t *buf, size_t len));
+ int becker_link_up(void);
+ int becker_rx_pending(void);
++void becker_new_frame(void);
+ 
+ void cocohost_set_becker_trace(CocoBeckerTrace fn) {
+     becker_set_trace(fn);
+@@ -204,7 +209,7 @@ void cocohost_clear_audio(void) {
+ 
+ void cocohost_push_audio(const int16_t *interleaved, int nframes) {
+     if (!interleaved || nframes <= 0) return;
+-    audioring_push(&g_audio_ring, interleaved, nframes, AUDIO_TARGET_FRAMES);
++    coco_machine_audio(interleaved, nframes);
+ }
+ 
+ int cocohost_fill_audio(int16_t *out, int max_samples) {
+@@ -344,22 +349,22 @@ int cocohost_take_reset_request(void) {
+  * same drain as the press of the same key: applied together, the machine would
+  * never see the key held, and a fast click (a touch tap, a scripted click)
+  * would be lost. The release stays at the head of the queue for the next
+- * frame. */
++ * frame. The same goes for a press after a release: a key that types again. */
+ int cocohost_drain_keys(void (*sink)(int down, int scancode)) {
+-    uint8_t pressed[256 / 8];
++    uint8_t pressed[256 / 8], released[256 / 8];
+     int delivered = 0;
+ 
+     memset(pressed, 0, sizeof(pressed));
++    memset(released, 0, sizeof(released));
+     pthread_mutex_lock(&g_cmd_mutex);
+     while (g_key_head != g_key_tail) {
+         struct key_event event = g_key_q[g_key_head];
+         uint8_t bit = (uint8_t)(1u << (event.scancode & 7));
+ 
+-        if (!event.down && (pressed[event.scancode >> 3] & bit))
++        if ((event.down ? released : pressed)[event.scancode >> 3] & bit)
+             break;
+         g_key_head = (g_key_head + 1) % KEY_Q_SIZE;
+-        if (event.down)
+-            pressed[event.scancode >> 3] |= bit;
++        (event.down ? pressed : released)[event.scancode >> 3] |= bit;
+         pthread_mutex_unlock(&g_cmd_mutex);
+         sink(event.down, event.scancode);
+         delivered++;
+@@ -462,7 +467,6 @@ static void setup_joysticks(void) {
+ }
+ 
+ /* --- lifecycle ------------------------------------------------------------ */
+-static double g_tickerr = 0.0;
+ static int g_started = 0;
+ 
+ int cocohost_core_start(int machine, int tv_input, int ccr, int cpu) {
+@@ -522,24 +526,21 @@ int cocohost_core_start(int machine, int tv_input, int ccr, int cpu) {
+     ui_update_state(-1, ui_tag_ccr, ccr_xroar(ccr), NULL);
+ 
+     atomic_store(&g_current_cpu, cpu);
+-    g_tickerr = 0.0;
+     g_started = 1;
+     return 1;
+ }
+ 
+ void cocohost_core_run_frame(void) {
+     if (!g_started) return;
++    becker_new_frame();
+     apply_pending_commands();
+ 
+-    /* Advance one 60Hz frame's worth of emulated ticks, carrying the
+-     * fraction. Note this is the *host* frame quantum, not the machine's:
+-     * XRoar's own event clock decides when a video frame completes, so a PAL
+-     * machine simply completes a frame every 1.2 host quanta. The session
+-     * paces on the real frame rate. */
+-    g_tickerr += (double)EVENT_TICK_RATE / 60.0;
+-    int nticks = (int)(g_tickerr + 0.5);
+-    g_tickerr -= nticks;
+-    xroar_run(nticks);
++    /* A line at a time, to the end of the machine's picture: it is shown at
++     * once, and the keys and sticks are read again just before the machine's
++     * own vertical interrupt. The limit is for a machine that makes none. */
++    g_frame_emitted = 0;
++    for (int line = 0; line < 330 && !g_frame_emitted; ++line)
++        xroar_run(912);
+ }
+ 
+ void cocohost_core_stop(void) {
+diff --git a/core/xroar/desktop/ao_desktop.c b/core/xroar/desktop/ao_desktop.c
+--- a/core/xroar/desktop/ao_desktop.c
++++ b/core/xroar/desktop/ao_desktop.c
+@@ -27,7 +27,7 @@
+ 
+ #define AO_RATE       (44100)
+ #define AO_CHANNELS   (2)
+-#define AO_NFRAMES    (1024)
++#define AO_NFRAMES    (128)
+ 
+ struct ao_desktop_interface {
+ 	struct ao_interface public;

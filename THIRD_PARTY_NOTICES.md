@@ -1,42 +1,21 @@
-# Third-Party Notices
+# Third-party notices
 
-FujiNet Go CoCo incorporates the following third-party software. Each remains
-under its own license; see [COMPLIANCE.md](./COMPLIANCE.md) for how they combine.
+| Component | Copyright | License | Source |
+|---|---|---|---|
+| XRoar | Ciaran Anscomb | GPL-3.0-or-later | https://www.6809.org.uk/xroar/ |
+| FujiDOS | Rich Stephens | freely redistributable | https://github.com/RichStephens/fujidos-coco |
+| HDB-DOS (in FujiDOS) | Boisy G. Pitre and contributors | freely redistributable | https://github.com/nitros9project/toolshed |
+| FujiNet firmware | the FujiNet project's contributors | GPL-3.0 | https://github.com/FujiNetWIFI/fujinet-firmware |
+| Mbed TLS | the Mbed TLS contributors | Apache-2.0 or GPL-2.0-or-later | https://github.com/Mbed-TLS/mbedtls |
+| libssh (in the firmware) | the libssh authors | LGPL-2.1 | https://www.libssh.org/ |
+| libsmb2 (in the firmware) | Ronnie Sahlberg | LGPL-2.1-or-later | https://github.com/sahlberg/libsmb2 |
+| libnfs (in the firmware) | Ronnie Sahlberg | LGPL-2.1-or-later | https://github.com/sahlberg/libnfs |
+| Expat (in the firmware) | the Expat maintainers | MIT | https://libexpat.github.io/ |
+| cJSON (in the firmware) | Dave Gamble and contributors | MIT | https://github.com/DaveGamble/cJSON |
+| Gumbo (in the firmware) | Google Inc. | Apache-2.0 | https://github.com/google/gumbo-parser |
+| zlib | Jean-loup Gailly and Mark Adler | zlib | https://zlib.net/ |
+| Oboe | The Android Open Source Project | Apache-2.0 | https://github.com/google/oboe |
+| AndroidX, Jetpack Compose | The Android Open Source Project | Apache-2.0 | https://developer.android.com/jetpack |
+| Kotlin | JetBrains s.r.o. and contributors | Apache-2.0 | https://kotlinlang.org/ |
 
-## XRoar
-
-Dragon and Tandy Color Computer emulator.
-Copyright © 2003–2026 Ciaran Anscomb <xroar@6809.org.uk>
-<https://www.6809.org.uk/xroar/>
-Licensed under the GNU General Public License, version 3 or later.
-
-A headless subset of XRoar's `src/` and `portalib/` is compiled into
-`libcococore.so`. The only source modification is `src/becker.c`, replaced with a
-lazy-connect/reconnect variant (`tools/xroar/support/becker.c`) so the becker
-client tolerates startup ordering and reconnects across machine switches.
-
-## fujinet-pc (FujiNet firmware / PC port)
-
-Copyright © the FujiNet project and contributors.
-<https://github.com/FujiNetWIFI/fujinet-firmware>
-Licensed under the GNU General Public License, version 3.
-
-Built for the `COCO` (DRIVEWIRE) target as `libfujinet.so` and run in-process.
-
-## Mbed TLS
-
-Copyright © The Mbed TLS Contributors.
-<https://github.com/Mbed-TLS/mbedtls>
-Dual-licensed Apache-2.0 / GPL-2.0; used here under Apache-2.0.
-
-## HDB-DOS
-
-HDB-DOS (DriveWire/Becker) by Cloud-9 / contributors. Freely redistributable.
-Provides the CoCo's disk DOS over the Becker port.
-
-## Tandy / Microware Color Computer ROMs
-
-Color BASIC, Extended Color BASIC and Super Extended Color BASIC are copyright
-Tandy Corporation / Microware. **Not bundled in release builds** — imported by
-the end user from their own dumps at the first-run ROM gate; see the ROM
-copyright policy in [COMPLIANCE.md](./COMPLIANCE.md).
+Tandy's ROMs are not part of the app: see [COMPLIANCE.md](COMPLIANCE.md).

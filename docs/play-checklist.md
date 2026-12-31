@@ -1,47 +1,40 @@
-# FujiNet Go CoCo — Google Play submission checklist
+# Google Play checklist
 
-Build the upload artifact with `tools/release-play.sh` (signed AAB via
-`bundleRelease`; requires `keystore.properties` in the repo root pointing at
-the shared upload keystore `~/keystores/fujinet-go-upload.jks`, alias
-`fujinet-go-coco`).
+`tools/release-play.sh` builds the signed bundle. It needs `keystore.properties`
+in the repo root (`storeFile`, `storePassword`, `keyAlias=fujinet-go-coco`,
+`keyPassword`), which is never committed.
 
-## Console setup (one-time)
+## Once
 
-1. Play Console → Create app — name "FujiNet Go CoCo", App, Free.
-2. Upload the AAB to **Internal testing** first. Accept **Play App Signing**
-   enrollment (our key becomes the upload key; Google holds the signing key).
+1. Create the app: "FujiNet Go CoCo", Game, Free.
+2. Upload the bundle to **Internal testing** first and accept Play App Signing.
+3. GitHub Pages: deploy from `main`, `/docs`. Privacy policy URL:
+   https://fujinetwifi.github.io/fujinet-go-coco/
 
 ## Store listing
 
-- Description: reuse the repo README / zapstore.yaml copy. Must include:
-  - a link to https://github.com/FujiNetWIFI/fujinet-go-coco (GPL source offer), and
-  - ROM wording: "Tandy BASIC ROMs are NOT included; users import their own on first run. HDB-DOS (Cloud-9, freely redistributable) is bundled."
-- Screenshots: phone + 7" and 10" tablet (landscape emulator captures).
-- 512×512 icon and 1024×500 feature graphic
-  (fujinet-go-intv/tools/icons/ has make-icons.py / make-banner.py generators).
-- Privacy policy URL: https://fujinetwifi.github.io/fujinet-go-coco/
-  (enable GitHub Pages: Settings → Pages → Deploy from branch → main, /docs).
+- Text from `zapstore.yaml`, with a link to the source and "Tandy's
+  ROMs are not included."
+- Screenshots: phone, 7" and 10" tablet, Android TV, showing CONFIG or homebrew
+  only. The TV banner is `app/src/main/res/drawable-xhdpi/banner.png`.
+- 512x512 icon and 1024x500 feature graphic.
 
-## App content declarations
+## Declarations
 
-- **Data safety**: no data collected, no data shared, no data processed
-  ephemerally by third parties. (See docs/index.md.)
-- **Ads**: none.
-- **Target audience**: 13+, not child-directed.
-- **Content rating (IARC)**: utility/emulator, no UGC, no gambling — expect Everyone.
-- **News / COVID / Government app**: No.
-- **Foreground service — FGS_SPECIAL_USE declaration**. Justification (matches
-  the manifest PROPERTY_SPECIAL_USE_FGS_SUBTYPE):
-  "Runs the Tandy Color Computer emulator and the FujiNet network bridge while the
-  app is backgrounded or another activity is open."
-  Attach a short screen recording: start the emulator → press Home →
-  notification shown → return to the app with the session intact.
-  If review objects to the `dataSync` half of the service type, dropping it
-  from android:foregroundServiceType is a one-line manifest change.
+- **Data safety**: nothing collected, nothing shared.
+- **App access**: no account is needed, but the app shows only its menus until the
+  user's own ROMs are imported. Say so, and offer the reviewer a video.
+- **Ads**: none. **Audience**: 13+. **Rating**: emulator, no user content.
+- **Foreground service, special use**: "Keeps the emulated Color Computer and its
+  FujiNet network connection running while another screen, such as the FujiNet
+  web page, is in front." Attach a recording: start a game, press Home, show the
+  notification, come back to the game.
+- **Android TV**: opt in under Advanced settings, Form factors.
 
-## Before each release
+## Each release
 
-- [ ] Version bumped (versionCode must increase monotonically).
-- [ ] `tools/release-play.sh` runs green (release ROM guards included).
-- [ ] Device pass: first-run flow, emulator boots, FujiNet web UI loads.
-- [ ] targetSdk: 35 today — **bump to 36 before Aug 2026 Play deadline**.
+- [ ] `versionCode` and `versionName` raised, CHANGELOG written.
+- [ ] Unit tests, and device tests on a phone.
+- [ ] A CoCo 3 and a CoCo 2: CONFIG to a network boot, and a live game by touch and on a gamepad.
+- [ ] First run on a clean install, over the last version, and on a TV.
+- [ ] `tools/release-play.sh` passes.

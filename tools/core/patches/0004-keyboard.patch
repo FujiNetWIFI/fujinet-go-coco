@@ -1,0 +1,28 @@
+diff --git a/core/src/input.c b/core/src/input.c
+--- a/core/src/input.c
++++ b/core/src/input.c
+@@ -178,6 +178,24 @@ void cocosession_keyboard_press(cocosession *sess, int index, int down)
+     pthread_mutex_unlock(&sess->input_mtx);
+ }
+ 
++void cocosession_keyboard_repeat(cocosession *sess, int index)
++{
++    const coco_keycap *caps;
++    int count = 0;
++    unsigned usage;
++
++    caps = cocosession_keyboard_layout(sess->cur_machine, &count, NULL, NULL);
++    if (index < 0 || index >= count || caps[index].kind == COCO_KEYCAP_MODIFIER)
++        return;
++    usage = caps[index].hid & 0xff;
++    pthread_mutex_lock(&sess->input_mtx);
++    if (sess->running && sess->key_src[usage] == KEYSRC_CAP) {
++        cocohost_inject_key(0, (int)usage);
++        cocohost_inject_key(1, (int)usage);
++    }
++    pthread_mutex_unlock(&sess->input_mtx);
++}
++
+ int cocosession_keyboard_held(cocosession *sess, int index)
+ {
+     const coco_keycap *caps;

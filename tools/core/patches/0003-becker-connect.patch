@@ -1,0 +1,251 @@
+diff --git a/xroar/src/becker.c b/xroar/src/becker.c
+--- a/xroar/src/becker.c
++++ b/xroar/src/becker.c
+@@ -49,7 +49,9 @@
+ #include <arpa/inet.h>
+ #include <netinet/tcp.h>
+ #include <fcntl.h>
++#include <errno.h>
+ #include <netdb.h>
++#include <poll.h>
+ #include <sys/socket.h>
+ #include <sys/types.h>
+ 
+@@ -75,6 +77,11 @@ static void (*trace_fn)(int dir, const uint8_t *buf, size_t len);
+ static volatile int link_up;
+ static volatile int rx_pending;
+ 
++// How the replies come in: `sent_frame` is the frame the last request went out
++// in (0: answered). One that is read in a later frame cost the CoCo that wait.
++static uint32_t frame_no = 1, sent_frame;
++static volatile uint32_t replies, late_replies;
++
+ void becker_set_trace(void (*fn)(int dir, const uint8_t *buf, size_t len)) {
+ 	trace_fn = fn;
+ }
+@@ -88,6 +95,15 @@ int becker_rx_pending(void) {
+ 	return rx_pending;
+ }
+ 
++void becker_new_frame(void) {
++	if (++frame_no == 0) frame_no = 1;
++}
++
++void becker_reply_counts(unsigned *all, unsigned *late) {
++	*all = replies;
++	*late = late_replies;
++}
++
+ #ifdef WANT_BECKER
+ 
+ /* In theory no reponse should be longer than this (though it doesn't actually
+@@ -105,6 +121,9 @@ int becker_rx_pending(void) {
+ struct becker {
+ 	int sockfd;
+ 	int reconnect_countdown;
++	_Bool connecting;  // sockfd is not up yet
++	_Bool used;        // something was sent or received on it
++	_Bool lost;        // it broke: the rest of a request goes nowhere
+ 	char input_buf[INPUT_BUFFER_SIZE];
+ 	int input_buf_ptr;
+ 	int input_buf_length;
+@@ -119,9 +138,10 @@ struct becker {
+ 
+ // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ 
+-// Attempt a single connection to the configured DriveWire/Becker server.
+-// Returns a connected non-blocking socket, or -1 on any failure.
+-static int becker_socket_connect(void) {
++// Start a connection to the configured DriveWire/Becker server. Returns a
++// non-blocking socket, or -1. The machine never waits for it: an external
++// FujiNet that is switched off would hold it up for minutes.
++static int becker_socket_connect(_Bool *connecting) {
+ 	struct addrinfo hints, *info = NULL;
+ 	const char *hostname = xroar.cfg.becker.ip ? xroar.cfg.becker.ip : BECKER_IP_DEFAULT;
+ 	const char *portname = xroar.cfg.becker.port ? xroar.cfg.becker.port : BECKER_PORT_DEFAULT;
+@@ -145,12 +165,6 @@ static int becker_socket_connect(void) {
+ 		setsockopt(sockfd, IPPROTO_TCP, TCP_NODELAY, (void const *)&flag, sizeof(flag));
+ 	}
+ 
+-	if (connect(sockfd, info->ai_addr, info->ai_addrlen) < 0)
+-		goto failed;
+-
+-	freeaddrinfo(info);
+-	info = NULL;
+-
+ 	// Set the socket to non-blocking
+ #ifndef WINDOWS32
+ 	{
+@@ -165,6 +179,14 @@ static int becker_socket_connect(void) {
+ 	}
+ #endif
+ 
++	*connecting = 0;
++	if (connect(sockfd, info->ai_addr, info->ai_addrlen) < 0) {
++		if (errno != EINPROGRESS)
++			goto failed;
++		*connecting = 1;
++	}
++	freeaddrinfo(info);
++
+ 	LOG_MOD_DEBUG(2, "becker", "connected to %s:%s\n", hostname, portname);
+ 	return sockfd;
+ 
+@@ -183,8 +205,37 @@ static void becker_note_connected(void) {
+ 		trace_fn(0, NULL, 0);
+ }
+ 
++static void becker_drop(struct becker *b);
++static void write_output(struct becker *b);
++
++// It is up: what was written until now goes first.
++static void becker_up(struct becker *b) {
++	b->used = b->lost = 0;
++	becker_note_connected();
++	write_output(b);
++}
++
++// A connection under way: is it up?
++static void becker_check_connecting(struct becker *b, int wait_ms) {
++	struct pollfd pfd = { .fd = b->sockfd, .events = POLLOUT };
++	if (poll(&pfd, 1, wait_ms) < 1)
++		return;
++	int err = 0;
++	socklen_t len = sizeof(err);
++	getsockopt(b->sockfd, SOL_SOCKET, SO_ERROR, &err, &len);
++	b->connecting = 0;
++	if (err || (pfd.revents & (POLLERR | POLLHUP)))
++		becker_drop(b);
++	else
++		becker_up(b);
++}
++
+ // If disconnected, throttled attempt to (re)connect.
+ static void becker_poll_connect(struct becker *b) {
++	if (b->connecting && b->reconnect_countdown-- <= 0) {
++		b->reconnect_countdown = RECONNECT_THROTTLE;
++		becker_check_connecting(b, 0);
++	}
+ 	if (b->sockfd >= 0)
+ 		return;
+ 	if (b->reconnect_countdown > 0) {
+@@ -192,19 +243,20 @@ static void becker_poll_connect(struct becker *b) {
+ 		return;
+ 	}
+ 	b->reconnect_countdown = RECONNECT_THROTTLE;
+-	b->sockfd = becker_socket_connect();
++	b->sockfd = becker_socket_connect(&b->connecting);
+ 	if (b->sockfd >= 0) {
+-		// Fresh connection: discard any stale buffered data.
+ 		b->input_buf_ptr = b->input_buf_length = 0;
+-		b->output_buf_ptr = b->output_buf_length = 0;
+-		becker_note_connected();
++		if (!b->connecting)
++			becker_up(b);
+ 	}
+ }
+ 
+ static void becker_drop(struct becker *b) {
+ 	if (b->sockfd >= 0)
+ 		close(b->sockfd);
++	b->lost = b->sockfd >= 0 && !b->connecting;
+ 	b->sockfd = -1;
++	b->connecting = 0;
+ 	b->reconnect_countdown = RECONNECT_THROTTLE;
+ 	b->input_buf_ptr = b->input_buf_length = 0;
+ 	b->output_buf_ptr = b->output_buf_length = 0;
+@@ -219,11 +271,7 @@ struct becker *becker_open(void) {
+ 	struct becker *b = xmalloc(sizeof(*b));
+ 	*b = (struct becker){0};
+ 	b->sockfd = -1;
+-	b->reconnect_countdown = 0;  // attempt immediately on first use
+ 	becker_reset(b);
+-	b->sockfd = becker_socket_connect();
+-	if (b->sockfd >= 0)
+-		becker_note_connected();
+ 	return b;
+ }
+ 
+@@ -244,7 +292,25 @@ void becker_close(struct becker *b) {
+ 	free(b);
+ }
+ 
++// A reset can come in the middle of a request, or after the server has gone.
++// The disk ROM asks for its first sector as soon as it runs, and waits for the
++// answer for ever: so it gets a new connection. One that nothing has used is
++// new: a machine resets several times as it starts, and a server that is asked
++// for as many connections at once leaves the last one waiting a second.
+ void becker_reset(struct becker *b) {
++	char c;
++	_Bool fresh = b->sockfd >= 0 && !b->used && b->output_buf_length == 0 &&
++		(b->connecting || (recv(b->sockfd, &c, 1, MSG_PEEK) < 0 && errno == EAGAIN));
++	if (!fresh) {
++		becker_drop(b);
++		b->lost = 0;
++		b->reconnect_countdown = 0;
++		b->sockfd = becker_socket_connect(&b->connecting);
++		if (b->sockfd >= 0 && !b->connecting)
++			becker_up(b);
++	}
++	if (b->connecting)
++		becker_check_connecting(b, 100);
+ 	if (logging.debug_fdc & LOG_FDC_BECKER) {
+ 		log_open_hexdump(&b->log_data_in_hex, "BECKER IN ");
+ 		log_open_hexdump(&b->log_data_out_hex, "BECKER OUT");
+@@ -252,13 +318,20 @@ void becker_reset(struct becker *b) {
+ }
+ 
+ static void fetch_input(struct becker *b) {
+-	if (b->sockfd < 0)
++	if (b->sockfd < 0 || b->connecting)
+ 		return;
+ 	if (b->input_buf_ptr == b->input_buf_length) {
+ 		ssize_t new = recv(b->sockfd, b->input_buf, INPUT_BUFFER_SIZE, 0);
+ 		if (new > 0) {
++			b->used = 1;
+ 			b->input_buf_length = new;
+ 			rx_pending = new;
++			if (sent_frame) {
++				++replies;
++				if (sent_frame != frame_no)
++					++late_replies;
++				sent_frame = 0;
++			}
+ 			if (logging.debug_fdc & LOG_FDC_BECKER) {
+ 				// flush & reopen output hexdump
+ 				log_open_hexdump(&b->log_data_out_hex, "BECKER OUT");
+@@ -274,11 +347,13 @@ static void fetch_input(struct becker *b) {
+ }
+ 
+ static void write_output(struct becker *b) {
+-	if (b->sockfd < 0)
++	if (b->sockfd < 0 || b->connecting)
+ 		return;
+ 	if (b->output_buf_length > 0) {
+ 		ssize_t sent = send(b->sockfd, b->output_buf + b->output_buf_ptr, b->output_buf_length - b->output_buf_ptr, 0);
+ 		if (sent > 0) {
++			b->used = 1;
++			sent_frame = frame_no;
+ 			if (trace_fn)
+ 				trace_fn(1, (const uint8_t *)b->output_buf + b->output_buf_ptr, sent);
+ 			if (logging.debug_fdc & LOG_FDC_BECKER) {
+@@ -327,7 +402,7 @@ uint8_t becker_read_data(struct becker *b) {
+ 
+ void becker_write_data(struct becker *b, uint8_t D) {
+ 	becker_poll_connect(b);
+-	if (b->sockfd < 0)
++	if (b->lost)
+ 		return;
+ 	if (b->output_buf_length < OUTPUT_BUFFER_SIZE) {
+ 		b->output_buf[b->output_buf_length++] = D;
+diff --git a/xroar/src/rsdos.c b/xroar/src/rsdos.c
+--- a/xroar/src/rsdos.c
++++ b/xroar/src/rsdos.c
+@@ -165,6 +165,7 @@ static _Bool rsdos_finish(struct part *p) {
+ static void rsdos_free(struct part *p) {
+ 	struct rsdos *d = (struct rsdos *)p;
+ 	becker_close(d->becker);
++	d->becker = NULL;  // cart_rom_free() detaches, and that resets it
+ 	cart_rom_free(p);
+ }
+ 

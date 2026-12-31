@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.0.0
+
+The app is new inside: the desktop app's core and features, except its debugger, with
+the controls and pages of the newer FujiNet Go apps.
+
+**From 1.0.0, 1.0.3 or 1.0.4 you must uninstall first**, because they were signed with
+another key. That deletes their ROMs, settings and SD files: save the disks you want to
+keep. An update from 1.0.2 keeps your ROMs, machine, TV and artifact settings, vibration,
+stick mode, and FujiNet's hosts and SD files.
+
+### Added
+- **FujiDOS** is the disk ROM, in place of HDB-DOS: `CONFIG`, `LOBBY`, `TIME$` and `N:`
+  work from BASIC.
+- **The machine's own keyboard** on the screen, with several keys at once and keys that
+  repeat, and a row of commands over it.
+- **Right or left joystick**, analog or digital, with two buttons on a CoCo 3.
+- **Gamepads, keyboards and TV remotes**, with a page to map them, for two players.
+- **ROMs by any name**, one, many or a `.zip`: the app knows each by what is in it.
+  Color BASIC 1.0 to 1.2 and Extended Color BASIC 1.0 work as well.
+- S-Video and both composite inputs, five kinds of artifact color, a 6309, smooth
+  scaling, volume, swapped sides, an external FujiNet, FujiNet's log, and built-in Help.
+- Disks can be imported to FujiNet's SD folder, and saved out of it.
+
+### Changed
+- The picture is drawn on the GPU and paced by the display, and sound goes out on
+  Android's low-latency path.
+- Machine and picture settings apply at once.
+- FujiNet's firmware is at a fixed version. Its web page's Restart works,
+  and so does editing a host there.
+- FujiNet's web page is for the device alone, on port 64002. It was on port 8002.
+- 32-bit x86 is no longer built.
+
 ## 1.0.4
 
 ### Changed

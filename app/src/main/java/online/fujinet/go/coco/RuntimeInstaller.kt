@@ -1,90 +1,92 @@
 package online.fujinet.go.coco
 
 import android.content.Context
-import android.content.res.AssetManager
 import java.io.File
+import online.fujinet.go.coco.core.Native
 
 /**
- * Stages the bundled runtime trees from APK assets into writable directories:
+ * Puts FujiNet's files where the native side expects them, under
+ * filesDir/fujinet, where version 1 had them too:
  *
- *   assets/fujinet/{fnconfig.ini, data, SD}  (tools/fujinet/build-fujinet.sh)
- *     -> filesDir/fujinet   (the FujiNet runtime can chdir into and mutate this)
- *   assets/xroar/roms       (tools/xroar/build-xroar-core.sh)
- *     -> filesDir/xroar/roms (XRoar's -rompath: CoCo system + HDB-DOS Becker ROMs)
+ *  - data/ belongs to the app: a new version replaces it whole, or an update
+ *    would run new firmware on old web pages.
+ *  - fnconfig.ini and SD/ belong to the user: only what is missing is added.
+ *
+ * A device that loses power while fnconfig.ini is written can be left with an
+ * empty or a cut one. Without its [BOIP] section FujiNet waits on a serial port
+ * and the machine never reaches it, so that section is put back.
  */
 class RuntimeInstaller(private val context: Context) {
 
-    data class Paths(
-        val runtimeRoot: String,
-        val configPath: String,
-        val sdPath: String,
-        val dataPath: String,
-        val romPath: String,
-    )
+    fun install(): File {
+        val root = context.filesDir
+        moveRoms(File(root, "xroar/roms"), File(root, "roms"))
+        copy("roms/fujidos.rom", File(root, "roms/fujidos.rom"), replace = true)
+        val fujinet = File(root, "fujinet")
+        val config = File(fujinet, "fnconfig.ini")
+        if (config.isFile) repaired(config.readText())?.let { if (it.isEmpty()) config.delete() else config.writeText(it) }
+        val stamp = File(fujinet, ".installed")
+        @Suppress("DEPRECATION")
+        val version = context.packageManager.getPackageInfo(context.packageName, 0)
+            .let { "${it.versionName} ${it.lastUpdateTime} ${BuildConfig.FUJINET_COMMIT}" }
+        if (config.isFile && stamp.isFile && stamp.readText() == version) return root
 
-    fun install(force: Boolean = false): Paths {
-        val fujinetRoot = File(context.filesDir, "fujinet")
-        if (force || !File(fujinetRoot, "fnconfig.ini").exists()) {
-            copyAssetDir("fujinet", fujinetRoot)
+        val data = File(fujinet, "data")
+        val fresh = File(fujinet, "data.new")
+        fresh.deleteRecursively()
+        copy("fujinet/data", fresh, replace = true)
+        data.deleteRecursively()
+        check(fresh.renameTo(data)) { "cannot install FujiNet's files" }
+        copy("fujinet/fnconfig.ini", config, replace = false)
+        copy("fujinet/SD", File(fujinet, "SD").apply { mkdirs() }, replace = false)
+        stamp.writeText(version)
+        return root
+    }
+
+    private fun copy(asset: String, dest: File, replace: Boolean) {
+        val children = context.assets.list(asset).orEmpty()
+        if (children.isNotEmpty()) {
+            dest.mkdirs()
+            children.forEach { copy("$asset/$it", File(dest, it), replace) }
+        } else if (replace || !dest.exists()) {
+            // An empty directory looks like a missing file here, and packages
+            // hold none: anything else that fails is a real fault.
+            val input = try { context.assets.open(asset) } catch (_: java.io.FileNotFoundException) { return }
+            dest.parentFile?.mkdirs()
+            input.use { from -> dest.outputStream().use { from.copyTo(it); if (asset.endsWith(".ini")) it.fd.sync() } }
         }
+    }
 
-        val romDir = File(File(context.filesDir, "xroar"), "roms")
-        ensureShippedRoms(context, romDir)
-
-        return Paths(
-            runtimeRoot = fujinetRoot.absolutePath,
-            configPath = File(fujinetRoot, "fnconfig.ini").absolutePath,
-            sdPath = File(fujinetRoot, "SD").absolutePath,
-            dataPath = File(fujinetRoot, "data").absolutePath,
-            romPath = romDir.absolutePath,
-        )
+    /** What version 1 kept in Android's own preferences; after [Native.create]. */
+    fun migrateSettings() {
+        if (Native.getInt("migrated", 0) != 0) return
+        for ((key, value) in migrated(context.getSharedPreferences("coco", Context.MODE_PRIVATE).all))
+            if (value is Int) Native.setInt(key, value) else Native.setStr(key, value as String)
+        Native.setInt("migrated", 1)
+        Native.flush()
     }
 
     companion object {
-        /**
-         * Stages each assets/xroar/roms entry that is missing on disk. The
-         * old whole-dir "copy only when empty" guard broke once a user
-         * imported a ROM before first boot: the dir was non-empty, so the
-         * shipped HDB-DOS ROMs never staged and DriveWire was dead. Per-file
-         * fill-missing never overwrites a user import (they share basenames
-         * in dev builds) and tolerates an absent asset dir (release builds
-         * ship only hdbdw3*; dev -PcocoRoms builds also ship the BASIC ROMs).
-         */
-        fun ensureShippedRoms(context: Context, dest: File) {
-            dest.mkdirs()
-            val entries = try {
-                context.assets.list("xroar/roms") ?: emptyArray()
-            } catch (_: Exception) {
-                emptyArray()
-            }
-            for (name in entries) {
-                val f = File(dest, name)
-                if (f.exists()) continue
-                try {
-                    context.assets.open("xroar/roms/$name").use { input ->
-                        f.outputStream().use { output -> input.copyTo(output) }
-                    }
-                } catch (_: Exception) {
-                    // Unreadable entry -- leave it missing rather than crash.
-                }
-            }
+        /** Null when nothing is wrong with it, "" when nothing of it is left. */
+        fun repaired(config: String): String? = when {
+            "[BOIP]" in config -> null
+            "[" !in config -> ""
+            else -> config.trimEnd() + "\n\n[BOIP]\nenabled=1\nhost=127.0.0.1\nport=65504\n"
         }
-    }
 
-    private fun copyAssetDir(assetPath: String, dest: File) {
-        val assets: AssetManager = context.assets
-        val entries = assets.list(assetPath) ?: emptyArray()
-        if (entries.isEmpty()) {
-            // It's a file, not a directory.
-            dest.parentFile?.mkdirs()
-            assets.open(assetPath).use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-            }
-            return
+        fun moveRoms(from: File, to: File) {
+            to.mkdirs()
+            // version 1's two HDB-DOS ROMs stay behind: FujiDOS is instead of them
+            for (file in from.listFiles().orEmpty()) if (Rom.entries.any { it.file == file.name } && !File(to, file.name).exists()) file.renameTo(File(to, file.name))
         }
-        dest.mkdirs()
-        for (entry in entries) {
-            copyAssetDir("$assetPath/$entry", File(dest, entry))
+
+        /** Version 1's settings in this one's words: a name to a number or a text. */
+        fun migrated(old: Map<String, *>): Map<String, Any> = buildMap {
+            for ((from, to) in listOf("machine" to "machine", "tv_mode" to "tv_input", "ccr" to "ccr")) (old[from] as? Int)?.let { put(to, it) }
+            fun flag(from: String, to: String) { (old[from] as? Boolean)?.let { put(to, if (it) 1 else 0) } }
+            flag("joystickDigital", "touch_digital")
+            flag("joystickHaptics", "touch_haptics")
+            flag("keyboardHaptics", "keyboard_haptics")
         }
     }
 }

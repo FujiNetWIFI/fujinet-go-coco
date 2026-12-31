@@ -1,101 +1,83 @@
 # FujiNet Go CoCo
 
-Android Tandy Color Computer emulation with integrated FujiNet, in the spirit of
-[FujiNet Go 800](https://github.com/mozzwald/fujinet-go-800) (Atari 8-bit),
-FujiNet Go Adam (Coleco ADAM) and FujiNet Go Apple2.
+A Tandy Color Computer 2 and 3 with a [FujiNet](https://fujinet.online/) in them,
+for Android phones, tablets and TVs. Boot into FujiNet's CONFIG, browse a network
+host, boot a disk over the network and play others online, all in one app. The
+Android sibling of
+[FujiNet Go CoCo Desktop](https://github.com/FujiNetWIFI/fujinet-go-coco-desktop).
 
-This repository fuses two desktop programs into one cohesive mobile app:
+- **The Color Computer** is XRoar's: a CoCo 3 with 512K or a CoCo 2 with 64K, with a
+  6809 or a 6309.
+- **FujiNet's own firmware** runs inside the app, and the machine talks to it over
+  DriveWire. The disk ROM is FujiDOS, which adds `CONFIG`, `LOBBY` and `N:` to BASIC.
+- **Tandy's ROMs are not included.** Import your own, under any names or in a `.zip`:
+  the app knows them by what is in them.
 
-- **XRoar** — Ciaran Anscomb's Dragon/Tandy Color Computer emulator. A headless
-  subset is compiled into a native library and driven frame-by-frame into an
-  Android `Surface`.
-- **fujinet-pc (COCO target)** — the FujiNet firmware/PC port built as
-  `libfujinet.so` and run in-process as a background runtime.
+## Updating from 1.x
 
-The two halves talk over the **Becker port** (DriveWire-over-TCP) on loopback
-**TCP 65504**: FujiNet's DriveWire bus `BeckerSocket` *listens* (its default), and
-XRoar's becker client connects in. This is the CoCo analogue of FujiNet Go 800's
-NetSIO, Adam's AdamNet "Bus over IP", and Apple2's SmartPort-over-SLIP. To the
-user it is transparent — boot the CoCo, `DOS`, and FujiNet's HDB-DOS world is
-just there.
+Android updates an app only when both versions have the same signing key. 2.0.0 has the
+release key, as 1.0.2 had. **1.0.0, 1.0.3 and 1.0.4 had another one**, and must be
+uninstalled first. That deletes their ROMs, settings and the disks on FujiNet's SD card,
+so save any disks you want to keep before you uninstall.
 
-## Architecture
+## The controls
 
-| Concern | Component |
-|---|---|
-| Emulator core | XRoar 1.11, driven one frame per `xroar_run()` on a worker thread |
-| App native lib | `libcococore.so` (headless XRoar + Android host modules + session + JNI) |
-| Android host | `app/src/main/cpp/coco_host.c` + `xroar_android/{ui_android,ao_android,joystick_android}.c` (video→Surface, audio→AudioTrack, input from Kotlin) |
-| FujiNet runtime | `libfujinet.so` (fujinet-pc COCO/DRIVEWIRE target), `dlopen`'d in-process |
-| Transport | Becker port (DriveWire-over-TCP), loopback TCP 65504 (FujiNet listens, XRoar connects) |
-| WebUI | fujinet-pc web admin on **port 8002**; WebView loads `http://127.0.0.1:8002` |
-| UI | Jetpack Compose (emulator surface, on-screen CoCo keyboard, analog joystick, FujiNet WebUI) |
+An analog or digital joystick with its buttons, for the right or the left port, and the
+machine's own keyboard are on the screen, with a row of common commands. Gamepads,
+keyboards and TV remotes work as well, and the joysticks can be mapped to keys and
+buttons.
 
-The app boots a **CoCo 3** by default and can switch to a **CoCo 2** at runtime
-(this restarts XRoar with the matching HDB-DOS Becker ROM — `hdbdw3bc3` for the
-CoCo 3, `hdbdw3bck` for the CoCo 2 — while FujiNet keeps listening). On the
-CoCo 3 the display output toggles live between **Composite** (default) and
-**RGB** (XRoar's `-tv-input cmp` / `rgb`).
+## Made for playing
 
-The joystick is **analog** (like the Apple II target's paddle): the on-screen pad
-or a physical gamepad's left stick drives the CoCo's two 6-bit DAC axes
-proportionally; the face buttons map to the CoCo joystick button(s).
+- The machine keeps its own clock and is paced by the display, whatever the
+  screen's rate.
+- The controls are read just before each frame.
+- Sound goes out on Android's low-latency path (AAudio, through Oboe).
+- Pictures are drawn on the GPU, on their own thread.
 
-The application id / package is `online.fujinet.go.coco`.
+## Building
 
-## Sources
-
-The native components are built from local checkouts (not pinned GitHub
-tarballs), so unpushed changes are used as-is:
-
-- XRoar: `~/Workspace/xroar-1.11` (override with `XROAR_SRC=`)
-- FujiNet: `~/Workspace/fujinet-pc-coco` (override with `FUJINET_SRC=`)
-- CoCo ROMs: `~/Workspace/CoCoPi-roms` (override with `COCO_ROMS_SRC=`)
-
-## Build requirements
-
-- JDK 21 (the Gradle daemon is pinned to JDK 21)
-- Android SDK (compile SDK 36) + an installed NDK
-- `bash`, `git`, `python3`, `cmake`, `ninja`, `rsync`
-- The FujiNet build also clones and cross-compiles Mbed TLS.
-
-`local.properties` records `sdk.dir` and `ndk.dir`.
-
-## Build
+JDK 21, the Android SDK (compile SDK 36), the NDK version named in
+`tools/fujinet/build-fujinet.sh`, `bash`, `git`, `python3`, `cmake`.
+`local.properties` holds `sdk.dir`.
 
 ```bash
-# Full (all four ABIs):
-./gradlew assembleDebug
-
-# Fast single-ABI dev build:
-./gradlew assembleDebug -PcocoAbi=arm64-v8a
-
-# Unit tests:
-./gradlew testDebugUnitTest
+tools/build.sh :app:assembleDebug                      # every ABI
+tools/build.sh -Pabi=arm64-v8a :app:assembleDebug      # one, faster
+tools/build.sh :app:testRigUnitTest                    # unit tests
+tools/build.sh :app:connectedRigAndroidTest            # on a device, beside the app; its ROMs are imported apart
+COCO_ROMS=~/roms tools/release-play.sh                 # signed APK and AAB
 ```
 
-The Gradle build invokes the staging/cross-compile scripts:
+The build fetches its own sources at fixed versions:
 
-- `bash tools/xroar/build-xroar-core.sh` — stages XRoar's `src/`+`portalib/` into
-  the generated tree, generates the headless Android `config.h`, registers the
-  Android UI/audio modules, swaps in the lazy-connect `becker.c`, and stages the
-  CoCo ROM assets.
-- `bash tools/fujinet/build-fujinet.sh --all-abis` — builds `libfujinet.so` and
-  the runtime assets (forced to `[BOIP] enabled=1 host=127.0.0.1 port=65504`).
+| What | Where it is pinned |
+|---|---|
+| The desktop app's session, input and keyboard | `tools/core/stage-core.sh` |
+| XRoar, FujiDOS | the desktop app at that version |
+| FujiNet firmware, Mbed TLS | `tools/fujinet/build-fujinet.sh` |
 
-## Generated (uncommitted) directories
+What Android needs differently is in `tools/core/patches/`; the generated trees are
+not committed. To change one, edit a copy of the staged tree and run
+`tools/core/export-patches.sh`.
 
-- `app/src/main/cpp-generated/xroar/` — staged XRoar sources + `config.h`
-- `app/src/main/assets-generated/{xroar,fujinet}/` — ROMs + FujiNet runtime assets
-- `app/src/main/jniLibs-generated/` — `libfujinet.so` per ABI
-- `tools/xroar/`, `tools/fujinet/work/`
+## Inside
 
-## Licensing
+| Part | Where |
+|---|---|
+| Picture and pacing | `app/src/main/cpp/display.cpp`, `pacer.h` |
+| Sound | `app/src/main/cpp/audio_android.cpp` |
+| Bridge to Kotlin | `app/src/main/cpp/jni_bridge.cpp` |
+| Touch controls | `ui/ControlsView.kt`, `ui/Layout.kt`, `ui/ControllerArt.kt`, `ui/KeyCaps.kt` |
+| ROMs and disks | `Roms.kt`, `Media.kt` |
+| Menus and pages | `ui/Screens.kt`, `ui/DisksPage.kt`, `ui/RomsPage.kt` |
+| Help | `app/src/main/assets/help.md` |
 
-This is a mixed-license project — see [COMPLIANCE.md](./COMPLIANCE.md) and
-[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). XRoar is GPLv3 and FujiNet is
-GPLv3 (so the combined work is GPLv3). The **Tandy/Microware Color Computer
-system ROMs are copyrighted and are not bundled in release builds** — users
-import their own dumps at the first-run ROM gate (dev builds may bundle them
-via `-PcocoRoms=true`, which release builds refuse); HDB-DOS is freely
-redistributable and remains included.
+The machine dials FujiNet's Becker port, 65504. FujiNet's web page is on 64002. Both are
+on the device alone.
+
+## License
+
+GPL-3.0; see [LICENSE](LICENSE), [COMPLIANCE.md](COMPLIANCE.md) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). "Tandy" and "Color Computer" name the
+machines; this project is not affiliated with or endorsed by their owners.
